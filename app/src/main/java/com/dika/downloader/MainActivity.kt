@@ -102,6 +102,7 @@ class MainActivity : Activity() {
         nama.typeface = Typeface.create("serif", Typeface.NORMAL)
         nama.letterSpacing = 0.25f
         nama.setPadding(0, dp(18), 0, dp(20))
+        nama.gravity = Gravity.CENTER
         layar.addView(nama)
         val garis = View(this)
         garis.setBackgroundColor(Color.parseColor("#E7C272"))
@@ -207,7 +208,7 @@ class MainActivity : Activity() {
             t.gravity = Gravity.CENTER
             t.background = bulat(warna)
             k.addView(t, LinearLayout.LayoutParams(dp(62), dp(62)))
-            k.addView(teks(nama, 13f, putih, false))
+            k.addView(teks(nama, 13f, putih, false).apply { gravity = Gravity.CENTER })
             k.setOnClickListener { aksi() }
             return k
         }
@@ -244,7 +245,7 @@ class MainActivity : Activity() {
             list.take(2).forEach { hasil.addView(kotak(it, status), LinearLayout.LayoutParams(0, -2, 1f)) }
         }
         if (contoh.isNotEmpty()) tampil(contoh)
-        else latarKerja({ TikTokApi.cari("lucu") }, { status.text = "Jelajahi gagal: ${it.message}" }) {
+        else latarKerja({ TikTokApi.cari("lucu") }, { }) {
             contoh = it
             tampil(it)
         }
@@ -281,6 +282,11 @@ class MainActivity : Activity() {
         tambah(tombol("♡ Simpan ke Favorit", false) {
             val k = cari.text.toString().trim()
             if (k.isNotEmpty()) { catat("favorit", k); status.text = "Tersimpan di Favorit." }
+        })
+        tambah(tombol("Cari di TikTok", false) {
+            val k = cari.text.toString().trim()
+            if (k.isNotEmpty()) startActivity(Intent(Intent.ACTION_VIEW,
+                Uri.parse("https://www.tiktok.com/search?q=" + Uri.encode(k))))
         })
         tambah(status)
         tambah(hasil)
@@ -388,11 +394,22 @@ class MainActivity : Activity() {
 
     private fun atur() {
         fun saklar(judul: String, kunci: String, bawaan: Boolean) {
-            val aktif = simpan.getBoolean(kunci, bawaan)
-            tambah(tombol("$judul  •  ${if (aktif) "Aktif" else "Mati"}", false) {
-                simpan.edit().putBoolean(kunci, !aktif).apply()
-                if (kunci == "gelap") recreate() else buka(4)
-            })
+            val sk = Switch(this)
+            sk.text = judul
+            sk.textSize = 14f
+            sk.setTextColor(putih)
+            sk.background = bulat(kartu)
+            sk.setPadding(dp(16), dp(14), dp(16), dp(14))
+            sk.isChecked = simpan.getBoolean(kunci, bawaan)
+            if (Build.VERSION.SDK_INT >= 23) {
+                sk.thumbTintList = android.content.res.ColorStateList.valueOf(pink)
+                sk.trackTintList = android.content.res.ColorStateList.valueOf(abu)
+            }
+            sk.setOnCheckedChangeListener { _, aktif ->
+                simpan.edit().putBoolean(kunci, aktif).apply()
+                if (kunci == "gelap") sk.postDelayed({ recreate() }, 250)
+            }
+            tambah(sk)
         }
         fun hapus(judul: String, kunci: String) {
             tambah(tombol(judul, false) {
@@ -466,7 +483,7 @@ class MainActivity : Activity() {
 
 // Ikon garis untuk menu bawah
 private class Ikon(private val jenis: Int) : Drawable() {
-        private val cat = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val cat = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 2f
         strokeCap = Paint.Cap.ROUND
@@ -503,3 +520,4 @@ private class Ikon(private val jenis: Int) : Drawable() {
     @Deprecated("Deprecated in Java")
     override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
+        
