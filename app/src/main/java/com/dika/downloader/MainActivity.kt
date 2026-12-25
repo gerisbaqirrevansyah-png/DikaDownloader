@@ -27,12 +27,30 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlin.math.cos
+import kotlin.math.sin
 import org.json.JSONObject
 import java.net.URL
 import java.net.URLEncoder
 import kotlin.concurrent.thread
 
-private val Purple = Color(0xFF7B2FF7)
+private val Biru = Color(0xFF2979FF)
+private val Hitam = Color(0xFF05070D)
+private val Panel = Color(0xFF0D1424)
 
 private data class Video(
     val title: String,
@@ -50,8 +68,56 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = Purple, onPrimary = Color.White)) {
-                Screen()
+            MaterialTheme(colorScheme = darkColorScheme(primary = Biru, onPrimary = Color.White)) {
+                var opening by remember { mutableStateOf(savedInstanceState == null) }
+                if (opening) Opening { opening = false } else Screen()
+            }
+        }
+    }
+
+    // Huruf "Dika" beterbangan lalu menyatu, menyala biru, ada percikan
+    @Composable
+    private fun Opening(selesai: () -> Unit) {
+        val t = remember { Animatable(0f) }
+        LaunchedEffect(Unit) {
+            t.animateTo(1f, tween(2500, easing = LinearEasing))
+            delay(300)
+            selesai()
+        }
+        Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
+            Canvas(Modifier.fillMaxSize()) {
+                val s = ((t.value - 0.55f) / 0.4f).coerceIn(0f, 1f)
+                if (s > 0f && s < 1f) {
+                    repeat(24) { i ->
+                        val sudut = i * 2.4f
+                        val arah = Offset(cos(sudut), sin(sudut) * 0.6f)
+                        val awal = center + arah * (size.width * (0.2f + s * (0.2f + (i % 5) * 0.04f)))
+                        drawLine(Biru.copy(alpha = 1f - s), awal, awal + arah * 40f, 6f, StrokeCap.Round)
+                    }
+                }
+            }
+            Row {
+                "Dika".forEachIndexed { i, huruf ->
+                    Text(
+                        huruf.toString(),
+                        modifier = Modifier.graphicsLayer {
+                            val p = ((t.value - i * 0.08f) / 0.4f).coerceIn(0f, 1f)
+                            val sisa = (1 - p) * (1 - p) * (1 - p)
+                            alpha = p
+                            translationX = cos(i * 1.9f + 0.8f) * sisa * 700f
+                            translationY = sin(i * 1.9f + 0.8f) * sisa * 700f
+                            rotationZ = sisa * if (i % 2 == 0) 180f else -180f
+                        },
+                        style = TextStyle(
+                            color = Color(0xFFF0FAFF),
+                            fontSize = 84.sp,
+                            fontFamily = FontFamily.Serif,
+                            fontWeight = FontWeight.Bold,
+                            fontStyle = FontStyle.Italic,
+                            shadow = Shadow(Color(0xFF1565FF), blurRadius = 40f)
+                        )
+                    )
+                }
             }
         }
     }
@@ -59,47 +125,30 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Screen() {
         var link by remember { mutableStateOf("") }
-        Box(
-            Modifier.fillMaxSize()
-                .background(Brush.linearGradient(listOf(Color(0xFF4A32E8), Color(0xFFC000E8))))
+        Column(
+            Modifier.fillMaxSize().background(Hitam).safeDrawingPadding()
+                .verticalScroll(rememberScrollState()).padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Column(
-                Modifier.fillMaxSize().safeDrawingPadding()
-                    .verticalScroll(rememberScrollState()).padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    "Download Video TikTok",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.headlineSmall
-                )
-                Spacer(Modifier.height(20.dp))
-                OutlinedTextField(
-                    value = link,
-                    onValueChange = { link = it },
-                    placeholder = { Text("Tempel link TikTok di sini") },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = Color.White,
-                        unfocusedContainerColor = Color.White,
-                        focusedTextColor = Color.Black,
-                        unfocusedTextColor = Color.Black
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(12.dp))
-                Button(
-                    onClick = { search(link) },
-                    enabled = !loading,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFFFD600),
-                        contentColor = Color.Black
-                    ),
-                    modifier = Modifier.fillMaxWidth().height(52.dp)
-                ) { Text(if (loading) "Harap tunggu..." else "Download") }
-                video?.let { Result(it) }
-            }
+            Text(
+                "DikaDownloader",
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.headlineMedium
+            )
+            Text("Download video TikTok • v2.0", color = Color(0xFF7C8DB0))
+            Spacer(Modifier.height(24.dp))
+            OutlinedTextField(
+                value = link,
+                onValueChange = { link = it },
+                placeholder = { Text("Tempel link TikTok di sini") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(12.dp))
+            Tombol(if (loading) "Harap tunggu..." else "Download", aktif = !loading) { search(link) }
+            video?.let { Result(it) }
         }
     }
 
@@ -107,10 +156,11 @@ class MainActivity : ComponentActivity() {
     private fun Result(v: Video) {
         Spacer(Modifier.height(24.dp))
         Card(
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF262B66)),
+            colors = CardDefaults.cardColors(containerColor = Panel),
+            shape = RoundedCornerShape(20.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(Modifier.padding(12.dp)) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 v.cover?.let {
                     Image(
                         it.asImageBitmap(),
@@ -119,24 +169,58 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxWidth().height(260.dp)
                     )
                 }
-                Spacer(Modifier.height(8.dp))
                 Text(v.title, color = Color.White, maxLines = 2)
-                Text(v.info, color = Color.LightGray)
-                Spacer(Modifier.height(8.dp))
-                Option("Tanpa tanda air") { save(v.sd, "mp4") }
-                Option("Tanpa tanda air HD") { save(v.hd, "hd.mp4") }
-                Option("Unduh MP3") { save(v.mp3, "mp3") }
+                Text(v.info, color = Color(0xFF7C8DB0))
+                Tombol("Unduh MP4 HD", urutan = 1) { save(v.hd, "hd.mp4") }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Tombol("Tanpa tanda air", Modifier.weight(1f), utama = false, urutan = 2) {
+                        save(v.sd, "mp4")
+                    }
+                    Tombol("Unduh MP3", Modifier.weight(1f), utama = false, urutan = 3) {
+                        save(v.mp3, "mp3")
+                    }
+                }
             }
         }
     }
 
+    // Tombol beranimasi: muncul bergantian dan mengecil saat ditekan
     @Composable
-    private fun Option(label: String, onClick: () -> Unit) {
-        Button(
-            onClick = onClick,
-            shape = RoundedCornerShape(8.dp),
-            modifier = Modifier.fillMaxWidth().height(50.dp)
-        ) { Text(label) }
+    private fun Tombol(
+        label: String,
+        modifier: Modifier = Modifier.fillMaxWidth(),
+        utama: Boolean = true,
+        aktif: Boolean = true,
+        urutan: Int = 0,
+        onClick: () -> Unit
+    ) {
+        val sumber = remember { MutableInteractionSource() }
+        val ditekan by sumber.collectIsPressedAsState()
+        val skala by animateFloatAsState(if (ditekan) 0.94f else 1f, label = "skala")
+        val muncul = remember { Animatable(if (urutan == 0) 1f else 0f) }
+        LaunchedEffect(Unit) {
+            delay(urutan * 120L)
+            muncul.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 300f))
+        }
+        val gaya = modifier.height(52.dp).graphicsLayer {
+            scaleX = skala
+            scaleY = skala
+            alpha = muncul.value.coerceIn(0f, 1f)
+            translationY = (1f - muncul.value) * 80f
+        }
+        val bentuk = RoundedCornerShape(14.dp)
+        if (utama) {
+            Button(onClick, gaya, enabled = aktif, shape = bentuk, interactionSource = sumber) {
+                Text(label)
+            }
+        } else {
+            OutlinedButton(
+                onClick, gaya, enabled = aktif, shape = bentuk,
+                border = BorderStroke(1.dp, Biru),
+                contentPadding = PaddingValues(horizontal = 8.dp),
+                interactionSource = sumber
+            ) { Text(label, maxLines = 1) }
+        }
     }
 
     private fun search(input: String) {
