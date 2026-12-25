@@ -466,7 +466,7 @@ class MainActivity : Activity() {
 
 // Ikon garis untuk menu bawah
 private class Ikon(private val jenis: Int) : Drawable() {
-    private val cat = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        private val cat = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 2f
         strokeCap = Paint.Cap.ROUND
@@ -501,3 +501,5 @@ private class Ikon(private val jenis: Int) : Drawable() {
     override fun setAlpha(alpha: Int) { cat.alpha = alpha }
     override fun setColorFilter(filter: ColorFilter?) { cat.colorFilter = filter; invalidateSelf() }
     @Deprecated("Deprecated in Java")
+    override fun getOpacity() = PixelFormat.TRANSLUCENT
+}
