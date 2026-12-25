@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -229,13 +231,15 @@ class MainActivity : ComponentActivity() {
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 trailingIcon = {
-                    TextButton(onClick = {
+                    IconButton(onClick = {
                         val papan = getSystemService(Context.CLIPBOARD_SERVICE)
                                 as android.content.ClipboardManager
                         val salinan = papan.primaryClip?.getItemAt(0)?.text?.toString()
                         if (salinan.isNullOrBlank()) toast("Belum ada link yang disalin")
                         else link = salinan.trim()
-                    }) { Text("Tempel") }
+                    }) {
+                        Icon(Icons.Default.ContentPaste, contentDescription = "Tempel", tint = Biru)
+                    }
                 },
                 modifier = Modifier.fillMaxWidth()
             )
@@ -385,6 +389,15 @@ class MainActivity : ComponentActivity() {
             toast("File tidak tersedia")
             return
         }
+        // Android 8-9 perlu izin penyimpanan yang diminta saat aplikasi berjalan
+        val izin = android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+        if (android.os.Build.VERSION.SDK_INT <= 28 &&
+            checkSelfPermission(izin) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(izin), 1)
+            toast("Izinkan akses penyimpanan, lalu tekan unduh lagi")
+            return
+        }
         try {
             val name = "tiktok_${System.currentTimeMillis()}.$extension"
             // Foto ke Pictures, video ke Movies, MP3 ke Music
@@ -395,7 +408,7 @@ class MainActivity : ComponentActivity() {
             }
             val request = DownloadManager.Request(Uri.parse(url))
                 .setTitle(name)
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_HIDDEN)
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setDestinationInExternalPublicDir(folder, "DikaDownloader/$name")
             val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
             manager.enqueue(request)
