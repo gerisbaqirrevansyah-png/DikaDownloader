@@ -95,14 +95,23 @@ class MainActivity : Activity() {
     private fun beranda() {
         tambah(teks("Simpan momen favoritmu.", 14f, abu, false))
         val link = input("Tempel tautan TikTok di sini")
-        tambah(link)
+        val kotakLink = LinearLayout(this)
+        kotakLink.background = bulat(kartu)
+        kotakLink.gravity = Gravity.CENTER_VERTICAL
+        link.background = null
+        kotakLink.addView(link, LinearLayout.LayoutParams(0, -2, 1f))
+        val tempel = teks("📋", 20f, emas, false)
+        tempel.contentDescription = "Tempel tautan"
+        tempel.setPadding(dp(14), dp(12), dp(16), dp(12))
+        tempel.setOnClickListener {
+            val klip = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+            link.setText(klip.primaryClip?.getItemAt(0)?.coerceToText(this) ?: "")
+        }
+        kotakLink.addView(tempel)
+        tambah(kotakLink)
         val status = teks("", 13f, abu, false)
         val putar = ProgressBar(this)
         putar.visibility = View.GONE
-        tambah(tombol("Tempel Tautan", false) {
-            val klip = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-            link.setText(klip.primaryClip?.getItemAt(0)?.coerceToText(this) ?: "")
-        })
         fun mulai(jenis: String) {
             val l = link.text.toString().trim()
             if (l.isEmpty()) { status.text = "Tautannya masih kosong."; return }
