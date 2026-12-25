@@ -5,10 +5,11 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.DownloadManager
 import android.content.ClipboardManager
+import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.BitmapFactory
-import android.graphics.Color
-import android.graphics.Typeface
+import android.content.res.Resources
+import android.graphics.*
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -29,21 +30,37 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
-    private val latar = Color.parseColor("#0B0C10")
-    private val kartu = Color.parseColor("#191B23")
-    private val emas = Color.parseColor("#E7C272")
-    private val putih = Color.parseColor("#F4F1EA")
-    private val abu = Color.parseColor("#8C8F9A")
+    private val gelap by lazy { simpan.getBoolean("gelap", true) }
+    private val latar by lazy { warna("#14131C", "#FBF7EC") }
+    private val kartu by lazy { warna("#211F2B", "#FFFFFF") }
+    private val tinta = Color.parseColor("#14131C")
+    private val pink = Color.parseColor("#E7C272")
+    private val cyan = Color.parseColor("#E7C272")
+    private val hijau = Color.parseColor("#E7C272")
+    private val kuning = Color.parseColor("#E7C272")
+    private val ungu = Color.parseColor("#E7C272")
+    private val putih by lazy { warna("#F4F1EA", "#14131C") }
+    private val abu by lazy { warna("#9C99A8", "#6B675C") }
+
+    private fun warna(g: String, t: String) = Color.parseColor(if (gelap) g else t)
 
     private val kerja = Executors.newFixedThreadPool(4)
     private val ui = Handler(Looper.getMainLooper())
     private val simpan by lazy { getSharedPreferences("dika", MODE_PRIVATE) }
     private lateinit var isi: LinearLayout
-    private val menu = mutableListOf<TextView>()
+    private val menu = mutableListOf<ImageView>()
     private var halaman = 0
+    private var contoh: List<Video> = emptyList()
+    private var idUnduhan = -1L
+    private var teksProgres: TextView? = null
+    private var batang: ProgressBar? = null
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        window.statusBarColor = latar
+        window.navigationBarColor = kartu
+        window.decorView.systemUiVisibility = if (gelap) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        idUnduhan = b?.getLong("unduhan", -1L) ?: -1L
         val akar = kolom()
         akar.setBackgroundColor(latar)
         akar.fitsSystemWindows = true
@@ -54,86 +71,187 @@ class MainActivity : Activity() {
         akar.addView(gulir, LinearLayout.LayoutParams(-1, 0, 1f))
         val nav = LinearLayout(this)
         nav.setBackgroundColor(kartu)
+        nav.setPadding(dp(6), dp(8), dp(6), dp(8))
         listOf("Beranda", "Jelajah", "Riwayat", "Favorit", "Atur").forEachIndexed { i, nama ->
-            val t = teks(nama, 12f, abu, true)
-            t.gravity = Gravity.CENTER
-            t.setPadding(0, dp(16), 0, dp(16))
+            val t = ImageView(this)
+            t.setImageDrawable(Ikon(i))
+            t.contentDescription = nama
+            t.scaleType = ImageView.ScaleType.CENTER
             t.setOnClickListener { buka(i) }
             menu.add(t)
-            nav.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
+            nav.addView(t, LinearLayout.LayoutParams(0, dp(44), 1f))
         }
         akar.addView(nav)
         setContentView(akar)
         if (Build.VERSION.SDK_INT < 29 &&
             checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 1)
-        buka(0)
+        buka(b?.getInt("halaman") ?: 0)
+        if (b == null) pembuka()
     }
 
-    private fun buka(i: Int) {
+    private fun pembuka() {
+        val layar = kolom()
+        layar.gravity = Gravity.CENTER
+        layar.setBackgroundColor(tinta)
+        layar.isClickable = true
+        val logo = ImageView(this)
+        logo.setImageResource(resources.getIdentifier("ic_splash", "drawable", packageName))
+        layar.addView(logo, LinearLayout.LayoutParams(dp(96), dp(96)))
+        val nama = teks("DIKA DOWN", 24f, Color.WHITE, true)
+        nama.typeface = Typeface.create("serif", Typeface.NORMAL)
+        nama.letterSpacing = 0.25f
+        nama.setPadding(0, dp(18), 0, dp(20))
+        layar.addView(nama)
+        val garis = View(this)
+        garis.setBackgroundColor(Color.parseColor("#E7C272"))
+        garis.pivotX = 0f
+        garis.scaleX = 0f
+        layar.addView(garis, LinearLayout.LayoutParams(dp(120), dp(2)))
+        addContentView(layar, android.view.ViewGroup.LayoutParams(-1, -1))
+        garis.animate().scaleX(1f).setDuration(1200).start()
+        ui.postDelayed({ (layar.parent as? android.view.ViewGroup)?.removeView(layar) }, 1300)
+    }
+
+    override fun onSaveInstanceState(out: Bundle) {
+        out.putInt("halaman", halaman)
+        out.putLong("unduhan", idUnduhan)
+        super.onSaveInstanceState(out)
+    }
+
+    override fun onDestroy() {
+        ui.removeCallbacksAndMessages(null)
+        kerja.shutdown()
+        super.onDestroy()
+    }
+
+    private fun buka(i: Int, awal: String = "") {
         halaman = i
-        menu.forEachIndexed { n, t -> t.setTextColor(if (n == i) emas else abu) }
+        menu.forEachIndexed { n, t ->
+            t.setColorFilter(if (n == i) tinta else abu)
+            t.background = if (n == i) bulat(pink) else null
+        }
         isi.removeAllViews()
-        val judul = teks("DikaDownloader", 28f, emas, false)
-        judul.typeface = Typeface.create("serif", Typeface.BOLD_ITALIC)
-        tambah(judul)
+        val kepala = LinearLayout(this)
+        kepala.gravity = Gravity.CENTER_VERTICAL
+        val logo = ImageView(this)
+        logo.setImageResource(resources.getIdentifier("ic_dd", "drawable", packageName))
+        kepala.addView(logo, LinearLayout.LayoutParams(dp(40), dp(40)))
+        val nama = teks("DIKA DOWN", 24f, putih, true)
+        nama.setPadding(dp(10), 0, 0, 0)
+        kepala.addView(nama, LinearLayout.LayoutParams(0, -2, 1f))
+        val lonceng = teks("🔔", 20f, putih, false)
+        lonceng.contentDescription = "Buka unduhan"
+        lonceng.setPadding(dp(12), dp(8), dp(4), dp(8))
+        lonceng.setOnClickListener { bukaUnduhan() }
+        kepala.addView(lonceng)
+        tambah(kepala)
         when (i) {
             0 -> beranda()
-            1 -> jelajah("")
-            2 -> daftar("riwayat", "Belum ada jejak unduhan.") { }
-            3 -> daftar("favorit", "Belum ada pencarian favorit.") { kata ->
-                buka(1); isi.removeViews(1, isi.childCount - 1); jelajah(kata)
-            }
+            1 -> jelajah(awal)
+            2 -> daftar("riwayat", "Belum ada unduhan.") { bukaUnduhan() }
+            3 -> daftar("favorit", "Belum ada pencarian favorit.") { buka(1, it) }
             else -> atur()
         }
         val cap = teks("G E R I S D E V", 11f, abu, false)
         cap.gravity = Gravity.CENTER
-        cap.setPadding(0, dp(28), 0, 0)
+        cap.setPadding(0, dp(24), 0, 0)
         tambah(cap)
     }
 
     private fun beranda() {
-        tambah(teks("Simpan momen favoritmu.", 14f, abu, false))
-        val link = input("Tempel tautan TikTok di sini")
-        val kotakLink = LinearLayout(this)
-        kotakLink.background = bulat(kartu)
-        kotakLink.gravity = Gravity.CENTER_VERTICAL
-        link.background = null
-        kotakLink.addView(link, LinearLayout.LayoutParams(0, -2, 1f))
-        val tempel = teks("📋", 20f, emas, false)
-        tempel.contentDescription = "Tempel tautan"
-        tempel.setPadding(dp(14), dp(12), dp(16), dp(12))
-        tempel.setOnClickListener {
+        val hero = kolom()
+        hero.background = bulat(pink)
+        hero.setPadding(dp(18), dp(18), dp(18), dp(18))
+        hero.addView(teks("Simpan video favoritmu", 20f, tinta, true))
+        val link = input("Tempel tautan TikTok di sini", Color.WHITE, tinta)
+        val status = teks("", 13f, abu, false)
+
+        fun mulai(jenis: String) {
+            val l = link.text.toString().trim()
+            if (!l.startsWith("http")) { status.text = "Tempel tautan TikTok dulu."; return }
+            status.text = "Menyiapkan unduhan…"
+            latarKerja({ TikTokApi.detail(l) }, { status.text = "Gagal: ${it.message}" }) {
+                unduh(it, jenis, status)
+            }
+        }
+
+        val baris = LinearLayout(this)
+        baris.gravity = Gravity.CENTER_VERTICAL
+        baris.addView(link, LinearLayout.LayoutParams(0, -2, 1f))
+        fun ikon(s: String, nama: String, aksi: () -> Unit) {
+            val t = teks(s, 20f, tinta, false)
+            t.contentDescription = nama
+            t.setPadding(dp(10), dp(8), 0, dp(8))
+            t.setOnClickListener { aksi() }
+            baris.addView(t)
+        }
+        ikon("📋", "Tempel") {
             val klip = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
             link.setText(klip.primaryClip?.getItemAt(0)?.coerceToText(this) ?: "")
         }
-        kotakLink.addView(tempel)
-        tambah(kotakLink)
-        val status = teks("", 13f, abu, false)
-        val putar = ProgressBar(this)
-        putar.visibility = View.GONE
-        fun mulai(jenis: String) {
-            val l = link.text.toString().trim()
-            if (l.isEmpty()) { status.text = "Tautannya masih kosong."; return }
-            putar.visibility = View.VISIBLE
-            status.text = "Meracik unduhanmu…"
-            latarKerja({ TikTokApi.detail(l) }, { e ->
-                putar.visibility = View.GONE
-                status.text = "Gagal: ${e.message}"
-            }) { v ->
-                putar.visibility = View.GONE
-                unduh(v, jenis, status)
-            }
+        val p = LinearLayout.LayoutParams(-1, -2)
+        p.topMargin = dp(12)
+        hero.addView(baris, p)
+        tambah(hero)
+        if (simpan.getBoolean("tempel", false)) link.postDelayed({
+            val klip = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+            val t = klip.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString() ?: ""
+            if (link.text.isEmpty() && t.contains("tiktok.com")) link.setText(t)
+        }, 500)
+
+        fun petak(ikon: String, nama: String, warna: Int, aksi: () -> Unit): View {
+            val k = kolom()
+            k.gravity = Gravity.CENTER
+            val t = teks(ikon, 26f, tinta, true)
+            t.gravity = Gravity.CENTER
+            t.background = bulat(warna)
+            k.addView(t, LinearLayout.LayoutParams(dp(62), dp(62)))
+            k.addView(teks(nama, 13f, putih, false))
+            k.setOnClickListener { aksi() }
+            return k
         }
-        tambah(tombol("Unduh Video", true) { mulai("video") })
-        tambah(tombol("Ambil Audio (MP3)", false) { mulai("mp3") })
-        tambah(tombol("Simpan Foto", false) { mulai("foto") })
-        tambah(putar)
+        fun pasang(a: View, b: View) {
+            val r = LinearLayout(this)
+            r.addView(a, LinearLayout.LayoutParams(0, -2, 1f))
+            r.addView(b, LinearLayout.LayoutParams(0, -2, 1f))
+            tambah(r)
+        }
+        pasang(petak("▶", "Video", cyan) { mulai("video") }, petak("♫", "MP3", hijau) { mulai("mp3") })
+        pasang(petak("▣", "Foto", kuning) { mulai("foto") }, petak("☺", "Profil", ungu) {
+            val n = link.text.toString().trim().removePrefix("@")
+            if (n.isEmpty() || n.startsWith("http")) status.text = "Ketik username di kotak atas, lalu tekan Profil."
+            else buka(1, "@$n")
+        })
         tambah(status)
+
+        val prog = teks("", 13f, warna("#E7C272", "#7A5A12"), false)
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+        teksProgres = prog
+        batang = bar
+        prog.visibility = View.GONE
+        bar.visibility = View.GONE
+        tambah(prog)
+        tambah(bar)
+        pantau()
+
+        if (!simpan.getBoolean("jelajahi", true)) return
+        tambah(tombol("Jelajahi  •  Lihat semua", false) { buka(1, "lucu") })
+        val hasil = LinearLayout(this)
+        tambah(hasil)
+        fun tampil(list: List<Video>) {
+            hasil.removeAllViews()
+            list.take(2).forEach { hasil.addView(kotak(it, status), LinearLayout.LayoutParams(0, -2, 1f)) }
+        }
+        if (contoh.isNotEmpty()) tampil(contoh)
+        else latarKerja({ TikTokApi.cari("lucu") }, { status.text = "Jelajahi gagal: ${it.message}" }) {
+            contoh = it
+            tampil(it)
+        }
     }
 
     private fun jelajah(awal: String) {
-        val cari = input("Cari lagu, kreator, atau suasana")
+        val cari = input("Cari video atau @username", kartu, putih)
         cari.imeOptions = EditorInfo.IME_ACTION_SEARCH
         val status = teks("", 13f, abu, false)
         val hasil = kolom()
@@ -144,18 +262,16 @@ class MainActivity : Activity() {
                 .hideSoftInputFromWindow(cari.windowToken, 0)
             status.text = "Menelusuri…"
             hasil.removeAllViews()
-            hasil.addView(ProgressBar(this))
-            latarKerja({ TikTokApi.cari(k) }, { e ->
-                hasil.removeAllViews()
-                status.text = "Gagal: ${e.message}"
-            }) { list ->
+            latarKerja({
+                if (k.startsWith("@")) TikTokApi.profil(k.drop(1)) else TikTokApi.cari(k)
+            }, { status.text = "Gagal: ${it.message}" }) { list ->
                 hasil.removeAllViews()
                 status.text = if (list.isEmpty()) "Tidak ada hasil." else "${list.size} video ditemukan"
                 list.chunked(2).forEach { pasang ->
-                    val baris = LinearLayout(this)
-                    pasang.forEach { baris.addView(kotak(it, status), LinearLayout.LayoutParams(0, -2, 1f)) }
-                    if (pasang.size == 1) baris.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-                    hasil.addView(baris)
+                    val r = LinearLayout(this)
+                    pasang.forEach { r.addView(kotak(it, status), LinearLayout.LayoutParams(0, -2, 1f)) }
+                    if (pasang.size == 1) r.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+                    hasil.addView(r)
                 }
             }
         }
@@ -178,7 +294,7 @@ class MainActivity : Activity() {
         gambar.scaleType = ImageView.ScaleType.CENTER_CROP
         gambar.background = bulat(kartu)
         gambar.clipToOutline = true
-        k.addView(gambar, LinearLayout.LayoutParams(-1, dp(250)))
+        k.addView(gambar, LinearLayout.LayoutParams(-1, dp(220)))
         kerja.execute {
             try {
                 val o = BitmapFactory.Options()
@@ -213,13 +329,54 @@ class MainActivity : Activity() {
                     .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                     .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, nama)
                 if (simpan.getBoolean("wifi", false)) r.setAllowedNetworkTypes(DownloadManager.Request.NETWORK_WIFI)
-                dm.enqueue(r)
+                idUnduhan = dm.enqueue(r)
             }
             catat("riwayat", v.judul.ifEmpty { "Tanpa judul" })
-            status.text = "Unduhan berjalan. Pantau di notifikasi."
+            status.text = "Unduhan berjalan."
             Toast.makeText(this, status.text, Toast.LENGTH_SHORT).show()
+            pantau()
         } catch (e: Exception) {
             status.text = "Gagal: ${e.message}"
+        }
+    }
+
+    private val cek = object : Runnable {
+        override fun run() {
+            if (idUnduhan < 0) return
+            val dm = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
+            var lanjut = false
+            dm.query(DownloadManager.Query().setFilterById(idUnduhan))?.use { c ->
+                if (c.moveToFirst()) {
+                    val s = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                    val ada = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+                    val total = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+                    val persen = if (total > 0) (ada * 100 / total).toInt() else 0
+                    teksProgres?.visibility = View.VISIBLE
+                    batang?.visibility = View.VISIBLE
+                    batang?.progress = if (s == DownloadManager.STATUS_SUCCESSFUL) 100 else persen
+                    teksProgres?.text = when (s) {
+                        DownloadManager.STATUS_SUCCESSFUL -> "Unduhan selesai"
+                        DownloadManager.STATUS_FAILED -> "Unduhan gagal"
+                        DownloadManager.STATUS_PAUSED -> "Menunggu jaringan"
+                        else -> "Mengunduh $persen%"
+                    }
+                    lanjut = s != DownloadManager.STATUS_SUCCESSFUL && s != DownloadManager.STATUS_FAILED
+                }
+            }
+            if (lanjut) ui.postDelayed(this, 700)
+        }
+    }
+
+    private fun pantau() {
+        ui.removeCallbacks(cek)
+        ui.post(cek)
+    }
+
+    private fun bukaUnduhan() {
+        try {
+            startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
+        } catch (e: Exception) {
+            Toast.makeText(this, "Buka folder Download lewat pengelola file.", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -230,16 +387,27 @@ class MainActivity : Activity() {
     }
 
     private fun atur() {
-        val wifi = simpan.getBoolean("wifi", false)
-        tambah(tombol("Hanya Wi-Fi  •  ${if (wifi) "Aktif" else "Mati"}", false) {
-            simpan.edit().putBoolean("wifi", !wifi).apply(); buka(4)
-        })
-        tambah(tombol("Bersihkan Riwayat", false) {
-            AlertDialog.Builder(this).setMessage("Hapus semua riwayat?")
-                .setPositiveButton("Hapus") { _, _ -> simpan.edit().remove("riwayat").apply() }
-                .setNegativeButton("Batal", null).show()
-        })
-        tambah(teks("DikaDownloader v3 · Dirancang oleh GERISDEV", 12f, abu, false))
+        fun saklar(judul: String, kunci: String, bawaan: Boolean) {
+            val aktif = simpan.getBoolean(kunci, bawaan)
+            tambah(tombol("$judul  •  ${if (aktif) "Aktif" else "Mati"}", false) {
+                simpan.edit().putBoolean(kunci, !aktif).apply()
+                if (kunci == "gelap") recreate() else buka(4)
+            })
+        }
+        fun hapus(judul: String, kunci: String) {
+            tambah(tombol(judul, false) {
+                AlertDialog.Builder(this).setMessage("$judul?")
+                    .setPositiveButton("Hapus") { _, _ -> simpan.edit().remove(kunci).apply() }
+                    .setNegativeButton("Batal", null).show()
+            })
+        }
+        saklar("Mode gelap", "gelap", true)
+        saklar("Hanya Wi-Fi", "wifi", false)
+        saklar("Tempel otomatis", "tempel", false)
+        saklar("Jelajahi di beranda", "jelajahi", true)
+        hapus("Bersihkan riwayat", "riwayat")
+        hapus("Bersihkan favorit", "favorit")
+        tambah(teks("DIKA DOWN v4 · Dirancang oleh GERISDEV", 12f, abu, false))
     }
 
     private fun catat(kunci: String, nilai: String) {
@@ -262,30 +430,29 @@ class MainActivity : Activity() {
 
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
     private fun kolom() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    private fun bulat(warna: Int) = GradientDrawable().apply { setColor(warna); cornerRadius = dp(14).toFloat() }
+    private fun bulat(warna: Int) = GradientDrawable().apply { setColor(warna); cornerRadius = dp(18).toFloat() }
 
     private fun teks(s: String, ukuran: Float, warna: Int, tebal: Boolean) = TextView(this).apply {
         text = s
         textSize = ukuran
         setTextColor(warna)
-        typeface = Typeface.create(if (tebal) "sans-serif-medium" else "sans-serif-light", Typeface.NORMAL)
-        letterSpacing = 0.02f
+        if (tebal) setTypeface(typeface, Typeface.BOLD)
     }
 
-    private fun input(petunjuk: String) = EditText(this).apply {
+    private fun input(petunjuk: String, dasar: Int, warna: Int) = EditText(this).apply {
         hint = petunjuk
-        setHintTextColor(abu)
-        setTextColor(putih)
+        setHintTextColor(Color.GRAY)
+        setTextColor(warna)
         textSize = 14f
         inputType = InputType.TYPE_CLASS_TEXT
-        background = bulat(kartu)
-        setPadding(dp(16), dp(14), dp(16), dp(14))
+        background = bulat(dasar)
+        setPadding(dp(16), dp(12), dp(16), dp(12))
     }
 
     private fun tombol(s: String, utama: Boolean, aksi: () -> Unit) =
-        teks(s, 14f, if (utama) latar else putih, true).apply {
+        teks(s, 14f, if (utama) tinta else putih, true).apply {
             gravity = Gravity.CENTER
-            background = bulat(if (utama) emas else kartu)
+            background = bulat(if (utama) pink else kartu)
             setPadding(dp(14), dp(14), dp(14), dp(14))
             setOnClickListener { aksi() }
         }
@@ -296,3 +463,41 @@ class MainActivity : Activity() {
         isi.addView(v, p)
     }
 }
+
+// Ikon garis untuk menu bawah
+private class Ikon(private val jenis: Int) : Drawable() {
+    private val cat = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2f
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        color = Color.WHITE
+    }
+    private val skala = Resources.getSystem().displayMetrics.density
+
+    override fun getIntrinsicWidth() = (24 * skala).toInt()
+    override fun getIntrinsicHeight() = (24 * skala).toInt()
+
+    override fun draw(c: Canvas) {
+        c.save()
+        c.translate(bounds.left.toFloat(), bounds.top.toFloat())
+        c.scale(bounds.width() / 24f, bounds.height() / 24f)
+        val p = Path()
+        when (jenis) {
+            0 -> { p.moveTo(3f, 11f); p.lineTo(12f, 3f); p.lineTo(21f, 11f)
+                   p.moveTo(5f, 10f); p.lineTo(5f, 21f); p.lineTo(19f, 21f); p.lineTo(19f, 10f) }
+            1 -> { p.addCircle(10.5f, 10.5f, 7f, Path.Direction.CW); p.moveTo(16f, 16f); p.lineTo(21f, 21f) }
+            2 -> { p.addCircle(12f, 12f, 9f, Path.Direction.CW)
+                   p.moveTo(12f, 7f); p.lineTo(12f, 12f); p.lineTo(16f, 14f) }
+            3 -> { p.moveTo(12f, 20f); p.cubicTo(-3f, 11f, 6f, -1f, 12f, 8f)
+                   p.cubicTo(18f, -1f, 27f, 11f, 12f, 20f) }
+            else -> { p.moveTo(3f, 7f); p.lineTo(21f, 7f); p.moveTo(3f, 17f); p.lineTo(21f, 17f)
+                      p.addCircle(9f, 7f, 2.5f, Path.Direction.CW); p.addCircle(15f, 17f, 2.5f, Path.Direction.CW) }
+        }
+        c.drawPath(p, cat)
+        c.restore()
+    }
+
+    override fun setAlpha(alpha: Int) { cat.alpha = alpha }
+    override fun setColorFilter(filter: ColorFilter?) { cat.colorFilter = filter; invalidateSelf() }
+    @Deprecated("Deprecated in Java")
