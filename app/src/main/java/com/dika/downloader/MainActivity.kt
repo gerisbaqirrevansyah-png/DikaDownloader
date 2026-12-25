@@ -1,140 +1,289 @@
 package com.example.dikadownloader
 
+import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.DownloadManager
 import android.content.ClipboardManager
-import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
-import android.webkit.JavascriptInterface
-import android.webkit.URLUtil
-import android.webkit.WebView
-import android.widget.FrameLayout
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.*
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        val web = WebView(this)
-        web.settings.javaScriptEnabled = true
-        web.settings.domStorageEnabled = true
-        web.addJavascriptInterface(Jembatan(), "Android")
-        web.loadDataWithBaseURL("https://dika.local/", HALAMAN, "text/html", "UTF-8", null)
-        val wadah = FrameLayout(this)
-        wadah.fitsSystemWindows = true
-        wadah.addView(web)
-        setContentView(wadah)
+    private val latar = Color.parseColor("#0B0C10")
+    private val kartu = Color.parseColor("#191B23")
+    private val emas = Color.parseColor("#E7C272")
+    private val putih = Color.parseColor("#F4F1EA")
+    private val abu = Color.parseColor("#8C8F9A")
+
+    private val kerja = Executors.newFixedThreadPool(4)
+    private val ui = Handler(Looper.getMainLooper())
+    private val simpan by lazy { getSharedPreferences("dika", MODE_PRIVATE) }
+    private lateinit var isi: LinearLayout
+    private val menu = mutableListOf<TextView>()
+    private var halaman = 0
+
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        val akar = kolom()
+        akar.setBackgroundColor(latar)
+        akar.fitsSystemWindows = true
+        isi = kolom()
+        isi.setPadding(dp(16), dp(16), dp(16), dp(16))
+        val gulir = ScrollView(this)
+        gulir.addView(isi)
+        akar.addView(gulir, LinearLayout.LayoutParams(-1, 0, 1f))
+        val nav = LinearLayout(this)
+        nav.setBackgroundColor(kartu)
+        listOf("Beranda", "Jelajah", "Riwayat", "Favorit", "Atur").forEachIndexed { i, nama ->
+            val t = teks(nama, 12f, abu, true)
+            t.gravity = Gravity.CENTER
+            t.setPadding(0, dp(16), 0, dp(16))
+            t.setOnClickListener { buka(i) }
+            menu.add(t)
+            nav.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        akar.addView(nav)
+        setContentView(akar)
+        if (Build.VERSION.SDK_INT < 29 &&
+            checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 1)
+        buka(0)
     }
 
-    inner class Jembatan {
-        @JavascriptInterface
-        fun tempel(): String {
-            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            return cm.primaryClip?.getItemAt(0)?.coerceToText(this@MainActivity)?.toString() ?: ""
+    private fun buka(i: Int) {
+        halaman = i
+        menu.forEachIndexed { n, t -> t.setTextColor(if (n == i) emas else abu) }
+        isi.removeAllViews()
+        val judul = teks("DikaDownloader", 28f, emas, false)
+        judul.typeface = Typeface.create("serif", Typeface.BOLD_ITALIC)
+        tambah(judul)
+        when (i) {
+            0 -> beranda()
+            1 -> jelajah("")
+            2 -> daftar("riwayat", "Belum ada jejak unduhan.") { }
+            3 -> daftar("favorit", "Belum ada pencarian favorit.") { kata ->
+                buka(1); isi.removeViews(1, isi.childCount - 1); jelajah(kata)
+            }
+            else -> atur()
+        }
+        val cap = teks("G E R I S D E V", 11f, abu, false)
+        cap.gravity = Gravity.CENTER
+        cap.setPadding(0, dp(28), 0, 0)
+        tambah(cap)
+    }
+
+    private fun beranda() {
+        tambah(teks("Simpan momen favoritmu.", 14f, abu, false))
+        val link = input("Tempel tautan TikTok di sini")
+        tambah(link)
+        val status = teks("", 13f, abu, false)
+        val putar = ProgressBar(this)
+        putar.visibility = View.GONE
+        tambah(tombol("Tempel Tautan", false) {
+            val klip = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+            link.setText(klip.primaryClip?.getItemAt(0)?.coerceToText(this) ?: "")
+        })
+        fun mulai(jenis: String) {
+            val l = link.text.toString().trim()
+            if (l.isEmpty()) { status.text = "Tautannya masih kosong."; return }
+            putar.visibility = View.VISIBLE
+            status.text = "Meracik unduhanmu…"
+            latarKerja({ TikTokApi.detail(l) }, { e ->
+                putar.visibility = View.GONE
+                status.text = "Gagal: ${e.message}"
+            }) { v ->
+                putar.visibility = View.GONE
+                unduh(v, jenis, status)
+            }
+        }
+        tambah(tombol("Unduh Video", true) { mulai("video") })
+        tambah(tombol("Ambil Audio (MP3)", false) { mulai("mp3") })
+        tambah(tombol("Simpan Foto", false) { mulai("foto") })
+        tambah(putar)
+        tambah(status)
+    }
+
+    private fun jelajah(awal: String) {
+        val cari = input("Cari lagu, kreator, atau suasana")
+        cari.imeOptions = EditorInfo.IME_ACTION_SEARCH
+        val status = teks("", 13f, abu, false)
+        val hasil = kolom()
+        fun jalan() {
+            val k = cari.text.toString().trim()
+            if (k.isEmpty()) return
+            (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
+                .hideSoftInputFromWindow(cari.windowToken, 0)
+            status.text = "Menelusuri…"
+            hasil.removeAllViews()
+            hasil.addView(ProgressBar(this))
+            latarKerja({ TikTokApi.cari(k) }, { e ->
+                hasil.removeAllViews()
+                status.text = "Gagal: ${e.message}"
+            }) { list ->
+                hasil.removeAllViews()
+                status.text = if (list.isEmpty()) "Tidak ada hasil." else "${list.size} video ditemukan"
+                list.chunked(2).forEach { pasang ->
+                    val baris = LinearLayout(this)
+                    pasang.forEach { baris.addView(kotak(it, status), LinearLayout.LayoutParams(0, -2, 1f)) }
+                    if (pasang.size == 1) baris.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+                    hasil.addView(baris)
+                }
+            }
+        }
+        cari.setOnEditorActionListener { _, _, _ -> jalan(); true }
+        tambah(cari)
+        tambah(tombol("Cari", true) { jalan() })
+        tambah(tombol("♡ Simpan ke Favorit", false) {
+            val k = cari.text.toString().trim()
+            if (k.isNotEmpty()) { catat("favorit", k); status.text = "Tersimpan di Favorit." }
+        })
+        tambah(status)
+        tambah(hasil)
+        if (awal.isNotEmpty()) { cari.setText(awal); jalan() }
+    }
+
+    private fun kotak(v: Video, status: TextView): View {
+        val k = kolom()
+        k.setPadding(dp(3), dp(3), dp(3), dp(12))
+        val gambar = ImageView(this)
+        gambar.scaleType = ImageView.ScaleType.CENTER_CROP
+        gambar.background = bulat(kartu)
+        gambar.clipToOutline = true
+        k.addView(gambar, LinearLayout.LayoutParams(-1, dp(250)))
+        kerja.execute {
+            try {
+                val o = BitmapFactory.Options()
+                o.inSampleSize = 2
+                val bmp = URL(v.cover).openStream().use { BitmapFactory.decodeStream(it, null, o) }
+                ui.post { gambar.setImageBitmap(bmp) }
+            } catch (_: Exception) { }
+        }
+        val j = teks(v.judul, 13f, putih, false)
+        j.maxLines = 2
+        k.addView(j)
+        val tgl = SimpleDateFormat("d MMM", Locale("id")).format(Date(v.waktu * 1000))
+        k.addView(teks("${v.author} · $tgl · ♡ ${v.suka}", 11f, abu, false))
+        k.setOnClickListener { unduh(v, if (v.foto.isEmpty()) "video" else "foto", status) }
+        return k
+    }
+
+    private fun unduh(v: Video, jenis: String, status: TextView) {
+        val tautan = when (jenis) {
+            "mp3" -> listOf(v.musik)
+            "foto" -> v.foto
+            else -> listOf(v.url)
+        }.filter { it.startsWith("http") }
+        if (tautan.isEmpty()) { status.text = "Konten ini tidak punya $jenis."; return }
+        val akhiran = if (jenis == "mp3") "mp3" else if (jenis == "foto") "jpg" else "mp4"
+        try {
+            val dm = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
+            tautan.forEachIndexed { i, u ->
+                val nama = "Dika_${System.currentTimeMillis()}_$i.$akhiran"
+                val r = DownloadManager.Request(Uri.parse(u))
+                    .setTitle(nama)
+                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                    .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, nama)
+                if (simpan.getBoolean("wifi", false)) r.setAllowedNetworkTypes(DownloadManager.Request.NETWORK_WIFI)
+                dm.enqueue(r)
+            }
+            catat("riwayat", v.judul.ifEmpty { "Tanpa judul" })
+            status.text = "Unduhan berjalan. Pantau di notifikasi."
+            Toast.makeText(this, status.text, Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            status.text = "Gagal: ${e.message}"
+        }
+    }
+
+    private fun daftar(kunci: String, kosong: String, klik: (String) -> Unit) {
+        val semua = simpan.getString(kunci, "")!!.split("\n").filter { it.isNotEmpty() }
+        if (semua.isEmpty()) tambah(teks(kosong, 14f, abu, false))
+        semua.forEach { s -> tambah(tombol(s, false) { klik(s) }) }
+    }
+
+    private fun atur() {
+        val wifi = simpan.getBoolean("wifi", false)
+        tambah(tombol("Hanya Wi-Fi  •  ${if (wifi) "Aktif" else "Mati"}", false) {
+            simpan.edit().putBoolean("wifi", !wifi).apply(); buka(4)
+        })
+        tambah(tombol("Bersihkan Riwayat", false) {
+            AlertDialog.Builder(this).setMessage("Hapus semua riwayat?")
+                .setPositiveButton("Hapus") { _, _ -> simpan.edit().remove("riwayat").apply() }
+                .setNegativeButton("Batal", null).show()
+        })
+        tambah(teks("DikaDownloader v3 · Dirancang oleh GERISDEV", 12f, abu, false))
+    }
+
+    private fun catat(kunci: String, nilai: String) {
+        val bersih = nilai.replace("\n", " ")
+        val lama = simpan.getString(kunci, "")!!.split("\n").filter { it.isNotEmpty() && it != bersih }
+        simpan.edit().putString(kunci, (listOf(bersih) + lama).take(30).joinToString("\n")).apply()
+    }
+
+    private fun <T> latarKerja(tugas: () -> T, gagal: (Exception) -> Unit, sukses: (T) -> Unit) {
+        val asal = halaman
+        kerja.execute {
+            try {
+                val h = tugas()
+                ui.post { if (asal == halaman) sukses(h) }
+            } catch (e: Exception) {
+                ui.post { if (asal == halaman) gagal(e) }
+            }
+        }
+    }
+
+    private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
+    private fun kolom() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    private fun bulat(warna: Int) = GradientDrawable().apply { setColor(warna); cornerRadius = dp(14).toFloat() }
+
+    private fun teks(s: String, ukuran: Float, warna: Int, tebal: Boolean) = TextView(this).apply {
+        text = s
+        textSize = ukuran
+        setTextColor(warna)
+        typeface = Typeface.create(if (tebal) "sans-serif-medium" else "sans-serif-light", Typeface.NORMAL)
+        letterSpacing = 0.02f
+    }
+
+    private fun input(petunjuk: String) = EditText(this).apply {
+        hint = petunjuk
+        setHintTextColor(abu)
+        setTextColor(putih)
+        textSize = 14f
+        inputType = InputType.TYPE_CLASS_TEXT
+        background = bulat(kartu)
+        setPadding(dp(16), dp(14), dp(16), dp(14))
+    }
+
+    private fun tombol(s: String, utama: Boolean, aksi: () -> Unit) =
+        teks(s, 14f, if (utama) latar else putih, true).apply {
+            gravity = Gravity.CENTER
+            background = bulat(if (utama) emas else kartu)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            setOnClickListener { aksi() }
         }
 
-        @JavascriptInterface
-        fun unduh(link: String, hanyaWifi: Boolean, folder: String): String = runCatching {
-            val uri = Uri.parse(link.trim())
-            require(uri.scheme == "http" || uri.scheme == "https") { "Link harus diawali http" }
-            val nama = URLUtil.guessFileName(link, null, null)
-            val req = DownloadManager.Request(uri)
-                .setTitle(nama)
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            if (hanyaWifi) req.setAllowedNetworkTypes(DownloadManager.Request.NETWORK_WIFI)
-            val dir = if (folder == "Movies") Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_DOWNLOADS
-            if (Build.VERSION.SDK_INT >= 29) req.setDestinationInExternalPublicDir(dir, nama)
-            else req.setDestinationInExternalFilesDir(this@MainActivity, dir, nama)
-            (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
-            "Mulai mengunduh $nama"
-        }.getOrElse { "Gagal: ${it.message}" }
+    private fun tambah(v: View) {
+        val p = LinearLayout.LayoutParams(-1, -2)
+        p.topMargin = dp(10)
+        isi.addView(v, p)
     }
 }
-
-private val HALAMAN = """
-<!doctype html>
-<html lang="id">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DikaDownloader v3</title>
-<style>
-:root{--bg:#f6f5f2;--card:#fff;--fg:#22201c;--dim:#6d685f;--acc:#7d5f2a;--pil:#ebdcbc}
-body.gelap{--bg:#17171a;--card:#242428;--fg:#f2efe9;--dim:#a7a299;--acc:#d6b98c;--pil:#4a3f2b}
-*{box-sizing:border-box;font-family:sans-serif}
-body{margin:0;background:var(--bg);color:var(--fg);padding:18px 14px 100px}
-h1{margin:0 0 16px;font-size:24px}
-button,input{font-size:15px;border:0;border-radius:14px;padding:13px;color:var(--fg);background:var(--card)}
-input{width:100%;margin-bottom:8px}
-.g{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
-.on{background:var(--pil)}
-.utama{background:var(--acc);color:var(--bg)}
-.baris{display:flex;justify-content:space-between;width:100%;margin-bottom:6px;text-align:left;gap:10px;word-break:break-all}
-#s{min-height:20px;font-size:14px;color:var(--dim);margin:10px 0}
-#wm{text-align:center;font-weight:300;letter-spacing:5px;font-size:12px;color:var(--dim);margin-top:30px}
-#bar{position:fixed;left:12px;right:12px;bottom:14px;display:flex;background:var(--card);border-radius:99px;padding:5px;touch-action:none;user-select:none}
-#pil{position:absolute;top:5px;bottom:5px;left:5px;width:calc((100% - 10px)/5);background:var(--pil);border-radius:99px;transition:transform .2s}
-#bar button{position:relative;flex:1;background:none;padding:12px 0;display:flex;justify-content:center}
-svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-</style>
-</head>
-<body>
-<h1>DikaDownloader</h1>
-<div id="v"></div>
-<div id="s" aria-live="polite"></div>
-<div id="wm">GERISDEV</div>
-<div id="bar"><div id="pil"></div></div>
-<script>
-const ${'$'}=i=>document.getElementById(i);
-const N=[['Rumah','M3 11l9-8 9 8M5 10v10h14V10'],['Cari','M11 4a7 7 0 100 14 7 7 0 000-14M16 16l5 5'],['Riwayat','M12 3a9 9 0 100 18 9 9 0 000-18M12 7v5l4 2'],['Favorit','M12 20L4 12a5 5 0 018-6 5 5 0 018 6z'],['Setting','M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4']];
-const K=['Lucu','Anime','Musik','Olahraga','Masak','Game','Wisata','Belajar'];
-let D={hist:[],fav:[],wifi:false,gelap:false,folder:'Download'};
-try{Object.assign(D,JSON.parse(localStorage.getItem('dika'))||{})}catch(e){}
-let tab=0,fmt='Video',link='',cari='';
-const simpan=()=>{try{localStorage.setItem('dika',JSON.stringify(D))}catch(e){}};
-const aman=t=>String(t).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
-const pesan=t=>${'$'}('s').textContent=t;
-const tombol=(attr,isi,cls='')=>`<button ${'$'}{attr} class="${'$'}{cls}">${'$'}{isi}</button>`;
-const kategori=a=>`<div class="g">${'$'}{a.map(k=>tombol(`data-k="${'$'}{k}"`,(D.fav.includes(k)?'♥ ':'♡ ')+k,D.fav.includes(k)?'on':'')).join('')}</div>`;
-const hasil=()=>kategori(K.filter(k=>k.toLowerCase().includes(cari.toLowerCase())));
-function draw(){
- document.body.classList.toggle('gelap',D.gelap);
- ${'$'}('v').innerHTML=[
-  `<input id="u" placeholder="Tempel link file video, MP3, atau foto" value="${'$'}{aman(link)}"><div class="g">${'$'}{tombol('id="t"','Tempel')}${'$'}{tombol('id="d"','Unduh','utama')}</div><div class="g">${'$'}{['Video','MP3','Foto','Profil'].map(f=>tombol(`data-f="${'$'}{f}"`,f,f===fmt?'on':'')).join('')}</div>`,
-  `<input id="c" placeholder="Cari kategori" value="${'$'}{aman(cari)}"><div id="h">${'$'}{hasil()}</div>`,
-  D.hist.map(x=>`<div class="baris">${'$'}{aman(x)}</div>`).join('')||'Belum ada unduhan. Tempel link di Rumah.',
-  D.fav.length?kategori(D.fav):'Belum ada favorit. Ketuk kategori di Cari.',
-  tombol('data-a="wifi"',`Hanya Wi-Fi<span>${'$'}{D.wifi?'Aktif':'Mati'}</span>`,'baris')+tombol('data-a="folder"',`Folder simpan<span>${'$'}{D.folder}</span>`,'baris')+tombol('data-a="gelap"',`Tema<span>${'$'}{D.gelap?'Gelap':'Terang'}</span>`,'baris')+tombol('data-a="hapus"','Hapus riwayat','baris')+tombol('data-a="info"','Tentang<span>v3</span>','baris')
- ][tab];
- ${'$'}('pil').style.transform=`translateX(${'$'}{tab*100}%)`;
-}
-const bar=${'$'}('bar');
-N.forEach((n,i)=>bar.insertAdjacentHTML('beforeend',`<button data-n="${'$'}{i}" aria-label="${'$'}{n[0]}"><svg viewBox="0 0 24 24"><path d="${'$'}{n[1]}"/></svg></button>`));
-function pergi(i){i=Math.max(0,Math.min(4,i));if(i!==tab){tab=i;draw()}pesan(N[i][0])}
-let tekan=false;
-const geser=e=>{const r=bar.getBoundingClientRect();pergi(Math.floor((e.clientX-r.left-5)/((r.width-10)/5)))};
-bar.onpointerdown=e=>{tekan=true;bar.setPointerCapture(e.pointerId);geser(e)};
-bar.onpointermove=e=>{if(tekan)geser(e)};
-bar.onpointerup=bar.onpointercancel=()=>tekan=false;
-document.addEventListener('input',e=>{if(e.target.id==='u')link=e.target.value;if(e.target.id==='c'){cari=e.target.value;${'$'}('h').innerHTML=hasil()}});
-${'$'}('v').onclick=e=>{
- const b=e.target.closest('button');if(!b)return;const d=b.dataset;
- if(b.id==='t'){link=window.Android?Android.tempel():'';pesan(link?'Link ditempel':'Belum ada link yang disalin')}
- if(b.id==='d'){
-  if(!link.trim())return pesan('Tempel link dulu');
-  const r=window.Android?Android.unduh(link,D.wifi,D.folder):'Unduhan hanya jalan di aplikasi';
-  pesan(r);if(r.startsWith('Mulai'))D.hist.unshift(fmt+': '+link)}
- if(d.f)fmt=d.f;
- if(d.k)D.fav=D.fav.includes(d.k)?D.fav.filter(x=>x!==d.k):[...D.fav,d.k];
- if(d.a==='wifi')D.wifi=!D.wifi;
- if(d.a==='gelap')D.gelap=!D.gelap;
- if(d.a==='folder')D.folder=D.folder==='Download'?'Movies':'Download';
- if(d.a==='hapus'){D.hist=[];pesan('Riwayat dihapus')}
- if(d.a==='info')pesan('DikaDownloader v3 oleh GERISDEV');
- simpan();draw()};
-draw();
-</script>
-</body>
-</html>
-"""
