@@ -139,7 +139,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                val geser = fase(0.45f, 0.8f) * 900f - 200f
                 val gaya = TextStyle(fontSize = 96.sp, fontWeight = FontWeight.Black)
                 Box(
                     Modifier.graphicsLayer {
@@ -197,9 +196,10 @@ class MainActivity : ComponentActivity() {
             }
             // Watermark di bagian bawah opening
             Text(
-                "by geris",
-                color = Color(0xFF7C8DB0),
-                fontSize = 14.sp,
+                "Developed by Geris",
+                color = Color(0xFFB8D4FF),
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
                 letterSpacing = 2.sp,
                 modifier = Modifier.align(Alignment.BottomCenter)
                     .safeDrawingPadding().padding(bottom = 32.dp)
