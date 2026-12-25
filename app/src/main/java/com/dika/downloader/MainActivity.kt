@@ -58,7 +58,8 @@ private data class Video(
     val cover: Bitmap?,
     val sd: String,
     val hd: String,
-    val mp3: String
+    val mp3: String,
+    val foto: List<String>
 )
 
 class MainActivity : ComponentActivity() {
@@ -171,13 +172,22 @@ class MainActivity : ComponentActivity() {
                 }
                 Text(v.title, color = Color.White, maxLines = 2)
                 Text(v.info, color = Color(0xFF7C8DB0))
-                Tombol("Unduh MP4 HD", urutan = 1) { save(v.hd, "hd.mp4") }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Tombol("Tanpa tanda air", Modifier.weight(1f), utama = false, urutan = 2) {
-                        save(v.sd, "mp4")
+                if (v.foto.isNotEmpty()) {
+                    // Postingan foto
+                    Tombol("Unduh semua foto (${v.foto.size})", urutan = 1) {
+                        v.foto.forEachIndexed { i, url -> save(url, "${i + 1}.jpg", diam = true) }
+                        toast("Mengunduh ${v.foto.size} foto ke galeri")
                     }
-                    Tombol("Unduh MP3", Modifier.weight(1f), utama = false, urutan = 3) {
-                        save(v.mp3, "mp3")
+                    Tombol("Unduh MP3", utama = false, urutan = 2) { save(v.mp3, "mp3") }
+                } else {
+                    Tombol("Unduh MP4 HD", urutan = 1) { save(v.hd, "hd.mp4") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Tombol("Tanpa tanda air", Modifier.weight(1f), utama = false, urutan = 2) {
+                            save(v.sd, "mp4")
+                        }
+                        Tombol("Unduh MP3", Modifier.weight(1f), utama = false, urutan = 3) {
+                            save(v.mp3, "mp3")
+                        }
                     }
                 }
             }
@@ -253,7 +263,10 @@ class MainActivity : ComponentActivity() {
                     cover = cover,
                     sd = full("play"),
                     hd = full("hdplay").ifEmpty { full("play") },
-                    mp3 = full("music")
+                    mp3 = full("music"),
+                    foto = d.optJSONArray("images")?.let { a ->
+                        List(a.length()) { a.getString(it) }
+                    } ?: emptyList()
                 )
                 runOnUiThread { video = result; loading = false }
             } catch (e: Exception) {
@@ -269,22 +282,26 @@ class MainActivity : ComponentActivity() {
         return connection.getInputStream().use { it.readBytes() }
     }
 
-    private fun save(url: String, extension: String) {
+    private fun save(url: String, extension: String, diam: Boolean = false) {
         if (!URLUtil.isNetworkUrl(url)) {
             toast("File tidak tersedia")
             return
         }
         try {
             val name = "tiktok_${System.currentTimeMillis()}.$extension"
+            // Foto ke Pictures, video ke Movies, MP3 ke Music
+            val folder = when {
+                extension == "mp3" -> Environment.DIRECTORY_MUSIC
+                extension.endsWith("jpg") -> Environment.DIRECTORY_PICTURES
+                else -> Environment.DIRECTORY_MOVIES
+            }
             val request = DownloadManager.Request(Uri.parse(url))
                 .setTitle(name)
-                .setNotificationVisibility(
-                    DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
-                )
-                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_HIDDEN)
+                .setDestinationInExternalPublicDir(folder, "DikaDownloader/$name")
             val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
             manager.enqueue(request)
-            toast("Mengunduh $name")
+            if (!diam) toast(if (extension == "mp3") "Mengunduh ke folder Music" else "Mengunduh ke galeri")
         } catch (e: Exception) {
             toast("Gagal: ${e.message}")
         }
