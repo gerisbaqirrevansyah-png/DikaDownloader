@@ -66,5 +66,11 @@ object TikTokApi {
         return (0 until arr.length()).map { baca(arr.getJSONObject(it)) }
     }
 
+    fun profil(nama: String): List<Video> {
+        val data = ambil("/api/user/posts", "unique_id=${enkode(nama)}&count=20&cursor=0")
+        val arr = data.optJSONArray("videos") ?: return emptyList()
+        return (0 until arr.length()).map { baca(arr.getJSONObject(it)) }
+    }
+
     fun detail(link: String): Video = baca(ambil("/api/", "url=${enkode(link)}"))
 }
