@@ -76,50 +76,133 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // Huruf "Dika" beterbangan lalu menyatu, menyala biru, ada percikan
+    // Cahaya berkumpul, kilatan, lalu nama muncul dengan kilau berjalan
     @Composable
     private fun Opening(selesai: () -> Unit) {
         val t = remember { Animatable(0f) }
         LaunchedEffect(Unit) {
-            t.animateTo(1f, tween(2500, easing = LinearEasing))
-            delay(300)
+            t.animateTo(1f, tween(3200, easing = LinearEasing))
             selesai()
         }
-        Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
+        fun fase(mulai: Float, akhir: Float) =
+            ((t.value - mulai) / (akhir - mulai)).coerceIn(0f, 1f)
+
+        Box(
+            Modifier.fillMaxSize().background(Color.Black)
+                .graphicsLayer { alpha = 1f - fase(0.9f, 1f) },
+            Alignment.Center
+        ) {
             Canvas(Modifier.fillMaxSize()) {
-                val s = ((t.value - 0.55f) / 0.4f).coerceIn(0f, 1f)
-                if (s > 0f && s < 1f) {
-                    repeat(24) { i ->
+                val kumpul = FastOutSlowInEasing.transform(fase(0f, 0.3f))
+                if (kumpul < 1f) {
+                    repeat(36) { i ->
                         val sudut = i * 2.4f
-                        val arah = Offset(cos(sudut), sin(sudut) * 0.6f)
-                        val awal = center + arah * (size.width * (0.2f + s * (0.2f + (i % 5) * 0.04f)))
-                        drawLine(Biru.copy(alpha = 1f - s), awal, awal + arah * 40f, 6f, StrokeCap.Round)
+                        val arah = Offset(cos(sudut), sin(sudut))
+                        val jauh = size.width * (0.9f + (i % 4) * 0.15f) * (1f - kumpul)
+                        drawLine(
+                            Biru.copy(alpha = kumpul),
+                            center + arah * jauh,
+                            center + arah * (jauh * 1.25f + 8f),
+                            5f, StrokeCap.Round
+                        )
+                    }
+                }
+                val kilat = fase(0.27f, 0.55f)
+                if (kilat > 0f && kilat < 1f) {
+                    drawCircle(
+                        Biru.copy(alpha = 1f - kilat),
+                        radius = size.width * kilat,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(14f * (1f - kilat))
+                    )
+                }
+                // Cahaya lembut di belakang nama
+                val terang = fase(0.27f, 0.45f)
+                if (terang > 0f) {
+                    drawCircle(
+                        Brush.radialGradient(
+                            listOf(Biru.copy(alpha = 0.35f * terang), Color.Transparent),
+                            radius = size.width * 0.6f
+                        ),
+                        radius = size.width * 0.6f
+                    )
+                    // Bar loading di bawah nama
+                    val lebar = size.width * 0.3f
+                    val y = center.y + 90.dp.toPx()
+                    val awal = Offset(center.x - lebar, y)
+                    drawLine(Color(0xFF15213D), awal, Offset(center.x + lebar, y), 10f, StrokeCap.Round)
+                    val isi = fase(0.4f, 0.88f)
+                    if (isi > 0f) {
+                        drawLine(Biru, awal, Offset(awal.x + 2 * lebar * isi, y), 10f, StrokeCap.Round)
                     }
                 }
             }
-            Row {
-                "Dika".forEachIndexed { i, huruf ->
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                val geser = fase(0.45f, 0.8f) * 900f - 200f
+                val gaya = TextStyle(fontSize = 96.sp, fontWeight = FontWeight.Black)
+                Box(
+                    Modifier.graphicsLayer {
+                        val p = fase(0.28f, 0.45f)
+                        alpha = p
+                        val besar = 1f + (1f - FastOutSlowInEasing.transform(p)) * 1.2f
+                        scaleX = besar
+                        scaleY = besar
+                        // Berputar lalu berhenti agak miring supaya terasa 3D
+                        rotationY = -70f + 55f * FastOutSlowInEasing.transform(fase(0.28f, 0.75f))
+                        rotationX = 8f
+                        cameraDistance = 12f * density
+                    }
+                ) {
+                    // Lapisan samping huruf, dari paling belakang ke depan
+                    for (i in 14 downTo 1) {
+                        Text(
+                            "Dika",
+                            modifier = Modifier.graphicsLayer {
+                                translationX = i * 2.2f
+                                translationY = i * 2.2f
+                            },
+                            style = gaya.copy(
+                                color = androidx.compose.ui.graphics.lerp(
+                                    Color(0xFF1565FF), Color(0xFF061A4D), i / 14f
+                                ),
+                                shadow = if (i == 14) Shadow(Color(0xFF1565FF), blurRadius = 60f) else null
+                            )
+                        )
+                    }
+                    val geser = fase(0.45f, 0.8f) * 900f - 200f
                     Text(
-                        huruf.toString(),
-                        modifier = Modifier.graphicsLayer {
-                            val p = ((t.value - i * 0.08f) / 0.4f).coerceIn(0f, 1f)
-                            val sisa = (1 - p) * (1 - p) * (1 - p)
-                            alpha = p
-                            translationX = cos(i * 1.9f + 0.8f) * sisa * 700f
-                            translationY = sin(i * 1.9f + 0.8f) * sisa * 700f
-                            rotationZ = sisa * if (i % 2 == 0) 180f else -180f
-                        },
-                        style = TextStyle(
-                            color = Color(0xFFF0FAFF),
-                            fontSize = 84.sp,
-                            fontFamily = FontFamily.Serif,
-                            fontWeight = FontWeight.Bold,
-                            fontStyle = FontStyle.Italic,
-                            shadow = Shadow(Color(0xFF1565FF), blurRadius = 40f)
+                        "Dika",
+                        style = gaya.copy(
+                            brush = Brush.linearGradient(
+                                listOf(Color(0xFF8FC0FF), Color.White, Color(0xFF8FC0FF)),
+                                start = Offset(geser, 0f),
+                                end = Offset(geser + 200f, 120f)
+                            )
                         )
                     )
                 }
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    "DOWNLOADER",
+                    color = Color(0xFFB8D4FF),
+                    fontSize = 16.sp,
+                    letterSpacing = 8.sp,
+                    modifier = Modifier.graphicsLayer {
+                        val p = fase(0.5f, 0.7f)
+                        alpha = p
+                        translationY = (1f - p) * 40f
+                    }
+                )
             }
+            // Watermark di bagian bawah opening
+            Text(
+                "by geris",
+                color = Color(0xFF7C8DB0),
+                fontSize = 14.sp,
+                letterSpacing = 2.sp,
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .safeDrawingPadding().padding(bottom = 32.dp)
+                    .graphicsLayer { alpha = fase(0.5f, 0.7f) }
+            )
         }
     }
 
@@ -145,10 +228,25 @@ class MainActivity : ComponentActivity() {
                 placeholder = { Text("Tempel link TikTok di sini") },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
+                trailingIcon = {
+                    TextButton(onClick = {
+                        val papan = getSystemService(Context.CLIPBOARD_SERVICE)
+                                as android.content.ClipboardManager
+                        val salinan = papan.primaryClip?.getItemAt(0)?.text?.toString()
+                        if (salinan.isNullOrBlank()) toast("Belum ada link yang disalin")
+                        else link = salinan.trim()
+                    }) { Text("Tempel") }
+                },
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(12.dp))
             Tombol(if (loading) "Harap tunggu..." else "Download", aktif = !loading) { search(link) }
+            if (loading) {
+                Spacer(Modifier.height(32.dp))
+                CircularProgressIndicator(color = Biru)
+                Spacer(Modifier.height(8.dp))
+                Text("Sedang mengambil...", color = Color(0xFF7C8DB0))
+            }
             video?.let { Result(it) }
         }
     }
